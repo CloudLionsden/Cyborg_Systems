@@ -65,9 +65,19 @@ jobs:
           name: CYBORG-Mac
           path: CYBORG-*Mac-*.zip
       - name: Test all plugins with pluginval (strictness 10)
+        shell: pwsh
         run: |
-          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
-          ditto -x -k pluginval.zip pv
-          pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 600000 build/CYBORG_artefacts/Release/VST3/CYBORG.vst3
-          pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 600000 "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3"
-          pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 900000 "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3"
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pv -Force
+          $exe = (Resolve-Path "pv/pluginval.exe").Path
+          function Test-Plugin($name, $path) {
+            Write-Host "=== pluginval: $name ==="
+            $p = Start-Process -FilePath $exe -Wait -PassThru -NoNewWindow `
+                   -RedirectStandardOutput "pv-$name.txt" -RedirectStandardError "pv-$name-err.txt" `
+                   -ArgumentList "--strictness-level 10 --validate-in-process --timeout-ms 900000 `"$path`""
+            Get-Content "pv-$name.txt", "pv-$name-err.txt"
+            if ($p.ExitCode -ne 0) { throw "pluginval found a problem in $name (exit code $($p.ExitCode))" }
+          }
+          Test-Plugin "CYBORG" "build/CYBORG_artefacts/Release/VST3/CYBORG.vst3"
+          Test-Plugin "CYBORG-STATION" "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3"
+          Test-Plugin "CYBORG-TITAN" "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3"
