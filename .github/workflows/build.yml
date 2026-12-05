@@ -1,0 +1,73 @@
+name: Build CYBORG + CYBORG STATION + CYBORG TITAN
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (downloads JUCE 8.0.4)
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build CYBORG, STATION and TITAN (VST3 + Standalone)
+        run: cmake --build build --config Release --target CYBORG_VST3 CYBORG_Standalone CYBORG_STATION_VST3 CYBORG_STATION_Standalone CYBORG_TITAN_VST3 CYBORG_TITAN_Standalone --parallel
+      - name: Zip (keeps the .vst3 folders intact)
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build/CYBORG_artefacts/Release/VST3/CYBORG.vst3" -DestinationPath CYBORG-Windows-VST3.zip
+          Compress-Archive -Path "build/CYBORG_artefacts/Release/Standalone/CYBORG.exe" -DestinationPath CYBORG-Windows-Standalone.zip
+          Compress-Archive -Path "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3" -DestinationPath CYBORG-STATION-Windows-VST3.zip
+          Compress-Archive -Path "build/CYBORG_STATION_artefacts/Release/Standalone/CYBORG STATION.exe" -DestinationPath CYBORG-STATION-Windows-Standalone.zip
+          Compress-Archive -Path "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3" -DestinationPath CYBORG-TITAN-Windows-VST3.zip
+          Compress-Archive -Path "build/CYBORG_TITAN_artefacts/Release/Standalone/CYBORG TITAN.exe" -DestinationPath CYBORG-TITAN-Windows-Standalone.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CYBORG-Windows
+          path: CYBORG-*Windows-*.zip
+      - name: Test all plugins with pluginval (strictness 10)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pv
+          ./pv/pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 600000 "build/CYBORG_artefacts/Release/VST3/CYBORG.vst3"
+          if ($LASTEXITCODE -ne 0) { throw "pluginval found a problem in CYBORG" }
+          ./pv/pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 600000 "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3"
+          if ($LASTEXITCODE -ne 0) { throw "pluginval found a problem in CYBORG STATION" }
+          ./pv/pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 900000 "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3"
+          if ($LASTEXITCODE -ne 0) { throw "pluginval found a problem in CYBORG TITAN" }
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (Apple Silicon + Intel)
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+      - name: Build CYBORG, STATION and TITAN (VST3 + AU + Standalone)
+        run: cmake --build build --config Release --target CYBORG_VST3 CYBORG_AU CYBORG_Standalone CYBORG_STATION_VST3 CYBORG_STATION_AU CYBORG_STATION_Standalone CYBORG_TITAN_VST3 CYBORG_TITAN_AU CYBORG_TITAN_Standalone --parallel
+      - name: Zip (keeps the bundles intact)
+        run: |
+          cd build/CYBORG_artefacts/Release
+          ditto -c -k --keepParent VST3/CYBORG.vst3 $GITHUB_WORKSPACE/CYBORG-Mac-VST3.zip
+          ditto -c -k --keepParent AU/CYBORG.component $GITHUB_WORKSPACE/CYBORG-Mac-AU.zip
+          ditto -c -k --keepParent Standalone/CYBORG.app $GITHUB_WORKSPACE/CYBORG-Mac-Standalone.zip
+          cd ../../CYBORG_STATION_artefacts/Release
+          ditto -c -k --keepParent "VST3/CYBORG STATION.vst3" $GITHUB_WORKSPACE/CYBORG-STATION-Mac-VST3.zip
+          ditto -c -k --keepParent "AU/CYBORG STATION.component" $GITHUB_WORKSPACE/CYBORG-STATION-Mac-AU.zip
+          ditto -c -k --keepParent "Standalone/CYBORG STATION.app" $GITHUB_WORKSPACE/CYBORG-STATION-Mac-Standalone.zip
+          cd ../../CYBORG_TITAN_artefacts/Release
+          ditto -c -k --keepParent "VST3/CYBORG TITAN.vst3" $GITHUB_WORKSPACE/CYBORG-TITAN-Mac-VST3.zip
+          ditto -c -k --keepParent "AU/CYBORG TITAN.component" $GITHUB_WORKSPACE/CYBORG-TITAN-Mac-AU.zip
+          ditto -c -k --keepParent "Standalone/CYBORG TITAN.app" $GITHUB_WORKSPACE/CYBORG-TITAN-Mac-Standalone.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CYBORG-Mac
+          path: CYBORG-*Mac-*.zip
+      - name: Test all plugins with pluginval (strictness 10)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          ditto -x -k pluginval.zip pv
+          pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 600000 build/CYBORG_artefacts/Release/VST3/CYBORG.vst3
+          pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 600000 "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3"
+          pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 900000 "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3"
