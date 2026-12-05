@@ -30,13 +30,20 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
-          Expand-Archive pluginval.zip -DestinationPath pv
-          ./pv/pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 600000 "build/CYBORG_artefacts/Release/VST3/CYBORG.vst3"
-          if ($LASTEXITCODE -ne 0) { throw "pluginval found a problem in CYBORG" }
-          ./pv/pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 600000 "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3"
-          if ($LASTEXITCODE -ne 0) { throw "pluginval found a problem in CYBORG STATION" }
-          ./pv/pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 900000 "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3"
-          if ($LASTEXITCODE -ne 0) { throw "pluginval found a problem in CYBORG TITAN" }
+          Expand-Archive pluginval.zip -DestinationPath pv -Force
+          $exe = (Resolve-Path "pv/pluginval.exe").Path
+          function Test-Plugin($name, $path) {
+            Write-Host "=== pluginval: $name ==="
+            # pluginval is a windowed app on Windows: make PowerShell wait for it and capture its report
+            $p = Start-Process -FilePath $exe -Wait -PassThru -NoNewWindow `
+                   -RedirectStandardOutput "pv-$name.txt" -RedirectStandardError "pv-$name-err.txt" `
+                   -ArgumentList "--strictness-level 10 --validate-in-process --timeout-ms 900000 `"$path`""
+            Get-Content "pv-$name.txt", "pv-$name-err.txt"
+            if ($p.ExitCode -ne 0) { throw "pluginval found a problem in $name (exit code $($p.ExitCode))" }
+          }
+          Test-Plugin "CYBORG" "build/CYBORG_artefacts/Release/VST3/CYBORG.vst3"
+          Test-Plugin "CYBORG-STATION" "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3"
+          Test-Plugin "CYBORG-TITAN" "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3"
 
   mac:
     runs-on: macos-latest
@@ -65,19 +72,15 @@ jobs:
           name: CYBORG-Mac
           path: CYBORG-*Mac-*.zip
       - name: Test all plugins with pluginval (strictness 10)
-        shell: pwsh
+        shell: bash
         run: |
-          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
-          Expand-Archive pluginval.zip -DestinationPath pv -Force
-          $exe = (Resolve-Path "pv/pluginval.exe").Path
-          function Test-Plugin($name, $path) {
-            Write-Host "=== pluginval: $name ==="
-            $p = Start-Process -FilePath $exe -Wait -PassThru -NoNewWindow `
-                   -RedirectStandardOutput "pv-$name.txt" -RedirectStandardError "pv-$name-err.txt" `
-                   -ArgumentList "--strictness-level 10 --validate-in-process --timeout-ms 900000 `"$path`""
-            Get-Content "pv-$name.txt", "pv-$name-err.txt"
-            if ($p.ExitCode -ne 0) { throw "pluginval found a problem in $name (exit code $($p.ExitCode))" }
-          }
-          Test-Plugin "CYBORG" "build/CYBORG_artefacts/Release/VST3/CYBORG.vst3"
-          Test-Plugin "CYBORG-STATION" "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3"
-          Test-Plugin "CYBORG-TITAN" "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3"
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q -o pluginval.zip -d pv
+          PV=$(find pv -path '*MacOS/pluginval' -type f | head -1)
+          chmod +x "$PV"
+          for P in "build/CYBORG_artefacts/Release/VST3/CYBORG.vst3" \
+                   "build/CYBORG_STATION_artefacts/Release/VST3/CYBORG STATION.vst3" \
+                   "build/CYBORG_TITAN_artefacts/Release/VST3/CYBORG TITAN.vst3"; do
+            echo "=== pluginval: $P ==="
+            "$PV" --strictness-level 10 --validate-in-process --timeout-ms 900000 "$P" || { echo "pluginval found a problem in $P"; exit 1; }
+          done
